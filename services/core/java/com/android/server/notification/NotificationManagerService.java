@@ -4837,6 +4837,7 @@ public class NotificationManagerService extends SystemService {
 
             userId = ActivityManager.handleIncomingUser(Binder.getCallingPid(),
                     Binder.getCallingUid(), userId, true, false, "cancelAllNotifications", pkg);
+            AxSandboxService.get().clearHiddenNotifications(pkg, userId);
 
             // Don't allow the app to cancel active FGS, UIJ or computer control notifications.
             cancelAllNotificationsInt(Binder.getCallingUid(), Binder.getCallingPid(),
@@ -9776,7 +9777,7 @@ public class NotificationManagerService extends SystemService {
 
         if (AxSandboxService.get().isPackageHidden(pkg, userId)) {
             try {
-                String key = pkg + "|" + (tag != null ? tag : "") + "|" + id;
+                String key = userId + "|" + pkg + "|" + (tag != null ? tag : "") + "|" + id;
                 AxSandboxService.get().onHiddenNotificationRemoved(key);
                 if (DBG) {
                     Slog.d(TAG, "Removed hidden app notification: " + key);
@@ -9886,7 +9887,7 @@ public class NotificationManagerService extends SystemService {
         final boolean isHiddenApp = AxSandboxService.get().isPackageHidden(pkg, userId);
         if (isHiddenApp) {
             try {
-                String key = pkg + "|" + (tag != null ? tag : "") + "|" + id;
+                String key = userId + "|" + pkg + "|" + (tag != null ? tag : "") + "|" + id;
                 Icon appIcon = notification.getSmallIcon();
                 CharSequence title = notification.extras.getCharSequence(Notification.EXTRA_TITLE);
                 CharSequence text = notification.extras.getCharSequence(Notification.EXTRA_TEXT);
