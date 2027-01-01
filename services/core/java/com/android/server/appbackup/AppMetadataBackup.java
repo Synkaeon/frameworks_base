@@ -22,8 +22,9 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
+import android.os.Bundle;
 import android.os.UserHandle;
-import android.util.AtomicFile;
+import android.provider.Settings;
 import android.util.Slog;
 import android.util.Xml;
 
@@ -32,16 +33,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
-import org.xmlpull.v1.XmlSerializer;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -129,8 +127,8 @@ final class AppMetadataBackup {
         final UserHandle user = UserHandle.of(userId);
         final java.util.Set<String> declared = new java.util.HashSet<>();
         try {
-            final PackageInfo pi = pm.getPackageInfo(packageName,
-                    PackageManager.GET_PERMISSIONS);
+            final PackageInfo pi = pm.getPackageInfoAsUser(packageName,
+                    PackageManager.GET_PERMISSIONS, userId);
             if (pi.requestedPermissions != null) {
                 for (String rp : pi.requestedPermissions) {
                     declared.add(rp);
@@ -296,7 +294,8 @@ final class AppMetadataBackup {
         return new File("/data/system/users/" + userId + "/settings_ssaid.xml");
     }
 
-    static boolean backupSsaid(int userId, @NonNull String packageName, @NonNull File outFile) {
+    static boolean backupSsaid(int userId, @NonNull String packageName, int uid,
+            @NonNull File outFile) {
         final File ssaid = ssaidFile(userId);
         if (!ssaid.exists()) {
             return false;
@@ -305,7 +304,8 @@ final class AppMetadataBackup {
             final List<Map<String, String>> settings = parseSsaid(ssaid);
             String value = null;
             for (Map<String, String> s : settings) {
-                if (packageName.equals(s.get("package"))) {
+                // The entries are kept by uid, and one of another app can hold any package name
+                if (Integer.toString(uid).equals(s.get("name"))) {
                     value = s.get("value");
                     break;
                 }
@@ -324,7 +324,7 @@ final class AppMetadataBackup {
         }
     }
 
-    static void restoreSsaid(int userId, @NonNull String packageName, int newUid,
+    static void restoreSsaid(@NonNull Context context, int userId, @NonNull String packageName, int newUid,
             @NonNull File inFile) {
         if (!inFile.exists() || newUid < 0) {
             return;
@@ -337,44 +337,15 @@ final class AppMetadataBackup {
         if (value == null || value.isEmpty()) {
             return;
         }
-        final File ssaid = ssaidFile(userId);
-        if (!ssaid.exists()) {
+        if (!value.matches("[0-9a-fA-F]{1,64}")) {
+            Slog.w(TAG, "Invalid Android ID in the backup of " + packageName);
             return;
         }
-        try {
-            final List<Map<String, String>> settings = parseSsaid(ssaid);
-            boolean found = false;
-            int maxId = 0;
-            for (Map<String, String> s : settings) {
-                final String idStr = s.get("id");
-                if (idStr != null) {
-                    try {
-                        maxId = Math.max(maxId, Integer.parseInt(idStr));
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-                if (packageName.equals(s.get("package"))) {
-                    s.put("value", value);
-                    s.put("name", Integer.toString(newUid));
-                    found = true;
-                }
-            }
-            if (!found) {
-                final Map<String, String> entry = new LinkedHashMap<>();
-                entry.put("id", Integer.toString(maxId + 1));
-                entry.put("name", Integer.toString(newUid));
-                entry.put("value", value);
-                entry.put("package", packageName);
-                entry.put("defaultValue", value);
-                entry.put("defaultSysSet", "false");
-                settings.add(entry);
-            }
-            writeSsaid(ssaid, settings);
-            Slog.i(TAG, "Restored SSAID for " + packageName
-                    + " (effective after settings reload / reboot)");
-        } catch (IOException | XmlPullParserException e) {
-            Slog.w(TAG, "restoreSsaid failed for " + packageName + ": " + e);
-        }
+        // SettingsProvider keeps the table in memory and would overwrite a changed file.
+        final Bundle args = new Bundle();
+        args.putInt("uid", newUid);
+        args.putString("value", value);
+        context.getContentResolver().call(Settings.AUTHORITY, "PUT_ssaid", packageName, args);
     }
 
     private static List<Map<String, String>> parseSsaid(@NonNull File file)
@@ -398,36 +369,6 @@ final class AppMetadataBackup {
             }
         }
         return settings;
-    }
-
-    private static void writeSsaid(@NonNull File file,
-            @NonNull List<Map<String, String>> settings) throws IOException {
-        final AtomicFile atomic = new AtomicFile(file);
-        FileOutputStream out = null;
-        try {
-            out = atomic.startWrite();
-            final XmlSerializer serializer = Xml.resolveSerializer(out);
-            serializer.startDocument(null, Boolean.TRUE);
-            serializer.startTag(null, "settings");
-            serializer.attribute(null, "version", "1");
-            for (Map<String, String> s : settings) {
-                serializer.startTag(null, "setting");
-                for (Map.Entry<String, String> e : s.entrySet()) {
-                    if (e.getValue() != null) {
-                        serializer.attribute(null, e.getKey(), e.getValue());
-                    }
-                }
-                serializer.endTag(null, "setting");
-            }
-            serializer.endTag(null, "settings");
-            serializer.endDocument();
-            atomic.finishWrite(out);
-            out = null;
-        } finally {
-            if (out != null) {
-                atomic.failWrite(out);
-            }
-        }
     }
 
     private static void writeJson(@NonNull File dest, @NonNull JSONObject json)
