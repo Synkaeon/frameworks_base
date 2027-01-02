@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.notification.icon.ui.viewbinder
 
+import androidx.core.view.doOnPreDraw
 import com.android.app.tracing.traceSection
 import com.android.internal.util.ContrastColorUtil
 import com.android.systemui.res.R
@@ -54,14 +55,25 @@ object StatusBarIconViewBinder {
         iconColors: Flow<NotificationIconColors>,
         contrastColorUtil: ContrastColorUtil,
     ) {
-        iconColors.collectTracingEach("SBIV#bindIconColors") { colors ->
-            val areaColor = colors.staticDrawableColor(view.viewBoundsOnScreen())
+        fun setColors(colors: NotificationIconColors) {
+            // A view without a size is in none of the areas.
+            val areaColor =
+                if (view.width == 0) colors.tint
+                else colors.staticDrawableColor(view.viewBoundsOnScreen())
             // Set the icon color
             val isPreL = java.lang.Boolean.TRUE == view.getTag(R.id.icon_is_pre_L)
             val isColorized = !isPreL || NotificationUtils.isGrayscale(view, contrastColorUtil)
             view.staticDrawableColor = if (isColorized) areaColor else NO_COLOR
             // Set the color for the overflow dot
             view.setDecorColor(areaColor)
+        }
+
+        var latest: NotificationIconColors? = null
+        iconColors.collectTracingEach("SBIV#bindIconColors") { colors ->
+            latest = colors
+            setColors(colors)
+            // The container only gives a new icon its place after the layout.
+            if (view.width == 0) view.doOnPreDraw { latest?.let(::setColors) }
         }
     }
 }
