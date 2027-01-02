@@ -73,7 +73,6 @@ public class BackupEngine {
             int userId,
             @Nullable char[] passphrase) throws IOException {
 
-        mCancelled = false;
         final String packageName = packageInfo.packageName;
         final long timestampMs = System.currentTimeMillis();
         final String backupId = packageName + "_" + timestampMs;
@@ -100,7 +99,7 @@ public class BackupEngine {
         final boolean doExt = (components & AppDataBackupRestoreManager.COMPONENT_EXTERNAL) != 0;
 
         try {
-            stopPackage(packageName);
+            stopPackage(packageName, userId);
 
             if (doApk) {
                 final String baseApkPath = packageInfo.applicationInfo.sourceDir;
@@ -169,7 +168,7 @@ public class BackupEngine {
                         new File(tmpDir, AppMetadataBackup.FILE_APPOPS))) {
                     partial = true;
                 }
-                AppMetadataBackup.backupSsaid(userId, packageName,
+                AppMetadataBackup.backupSsaid(userId, packageName, appUid,
                         new File(tmpDir, AppMetadataBackup.FILE_SSAID));
             } catch (RuntimeException e) {
                 Slog.w(TAG, "Metadata backup failed for " + packageName + ": " + e);
@@ -321,12 +320,12 @@ public class BackupEngine {
         return pi.getLongVersionCode();
     }
 
-    private void stopPackage(@NonNull String packageName) {
+    private void stopPackage(@NonNull String packageName, int userId) {
         if (mActivityManager == null) {
             return;
         }
         try {
-            mActivityManager.forceStopPackage(packageName);
+            mActivityManager.forceStopPackageAsUser(packageName, userId);
             if (isDebugEnabled()) {
                 Slog.d(TAG, "force-stopped " + packageName + " before backup");
             }

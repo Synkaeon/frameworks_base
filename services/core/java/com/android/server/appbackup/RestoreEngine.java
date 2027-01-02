@@ -36,6 +36,7 @@ import android.content.pm.Signature;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
+import android.os.UserHandle;
 import android.util.Log;
 import android.util.Slog;
 
@@ -197,7 +198,7 @@ public class RestoreEngine {
         }
 
         try {
-            mAm.forceStopPackage(packageName);
+            mAm.forceStopPackageAsUser(packageName, userId);
         } catch (Exception e) {
             Slog.w(TAG, "forceStopPackage failed for " + packageName + ": " + e);
         }
@@ -267,7 +268,7 @@ public class RestoreEngine {
                     new File(archiveDir, AppMetadataBackup.FILE_PERMISSIONS));
             AppMetadataBackup.restoreAppOps(mContext, packageName, restoredUid,
                     new File(archiveDir, AppMetadataBackup.FILE_APPOPS), trustedBackup);
-            AppMetadataBackup.restoreSsaid(userId, packageName, restoredUid,
+            AppMetadataBackup.restoreSsaid(mContext, userId, packageName, restoredUid,
                     new File(archiveDir, AppMetadataBackup.FILE_SSAID));
         } catch (RuntimeException e) {
             Slog.w(TAG, "Metadata restore failed for " + packageName + ": " + e);
@@ -281,7 +282,8 @@ public class RestoreEngine {
 
     private BackupResult installApks(@NonNull File archiveDir,
             @NonNull String packageName, int userId, boolean allowDowngrade) {
-        final PackageInstaller installer = mPm.getPackageInstaller();
+        final PackageInstaller installer = mContext.createContextAsUser(UserHandle.of(userId), 0)
+                .getPackageManager().getPackageInstaller();
         final SessionParams params = new SessionParams(SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(packageName);
         params.installFlags |= PackageManager.INSTALL_REPLACE_EXISTING;

@@ -211,6 +211,8 @@ public class SettingsProvider extends ContentProvider {
     public static final String TABLE_SECURE = "secure";
     public static final String TABLE_GLOBAL = "global";
     public static final String TABLE_SSAID = "ssaid";
+
+    private static final String CALL_METHOD_PUT_SSAID = "PUT_ssaid";
     public static final String TABLE_CONFIG = "config";
 
     // Old tables no longer exist.
@@ -640,6 +642,21 @@ public class SettingsProvider extends ContentProvider {
                         buildSettingsList(getAllSystemSettings(requestingUserId,
                                 Context.DEVICE_ID_DEFAULT, null)));
                 return result;
+            }
+            case CALL_METHOD_PUT_SSAID -> {
+                // Restores the Android ID of an app from a backup of the system
+                if (Binder.getCallingUid() != SYSTEM_UID) {
+                    throw new SecurityException("Only the system can restore an Android ID");
+                }
+                final int uid = args != null ? args.getInt("uid", -1) : -1;
+                final String ssaid = args != null ? args.getString("value") : null;
+                if (uid < 0 || TextUtils.isEmpty(name) || TextUtils.isEmpty(ssaid)) {
+                    throw new IllegalArgumentException("Needs a package, its uid and an ID");
+                }
+                synchronized (mLock) {
+                    mSettingsRegistry.restoreSsaidLocked(name, uid, ssaid);
+                }
+                return null;
             }
             default -> {
                 Slog.w(LOG_TAG, "call() with invalid method: " + method);
@@ -3692,6 +3709,16 @@ public class SettingsProvider extends ContentProvider {
             }
 
             return getSettingLocked(SETTINGS_TYPE_SSAID, userId, Context.DEVICE_ID_DEFAULT, uid);
+        }
+
+        void restoreSsaidLocked(String packageName, int uid, String ssaid) {
+            final SettingsState ssaidSettings = getOrCreateSettingsStateLocked(
+                    makeKey(SETTINGS_TYPE_SSAID, UserHandle.getUserId(uid),
+                            Context.DEVICE_ID_DEFAULT));
+            if (ssaidSettings == null || !ssaidSettings.insertSettingLocked(
+                    Integer.toString(uid), ssaid, null, true, packageName)) {
+                Slog.w(LOG_TAG, "Cannot restore the Android ID of " + packageName);
+            }
         }
 
         private void syncSsaidTableOnStartLocked() {
