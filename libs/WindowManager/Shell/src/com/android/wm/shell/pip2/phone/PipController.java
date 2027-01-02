@@ -82,6 +82,7 @@ import com.android.wm.shell.shared.pip.PipFlags;
 import com.android.wm.shell.sysui.ConfigurationChangeListener;
 import com.android.wm.shell.sysui.ShellCommandHandler;
 import com.android.wm.shell.sysui.ShellController;
+import com.android.wm.shell.sysui.UserChangeListener;
 import com.android.wm.shell.sysui.ShellInit;
 
 import java.io.PrintWriter;
@@ -94,7 +95,7 @@ import java.util.function.Consumer;
 /**
  * Manages the picture-in-picture (PIP) UI and states for Phones.
  */
-public class PipController implements ConfigurationChangeListener,
+public class PipController implements ConfigurationChangeListener, UserChangeListener,
         PipTransitionState.PipTransitionStateChangedListener,
         DisplayController.OnDisplaysChangedListener,
         DisplayChangeController.OnDisplayChangingListener, RemoteCallable<PipController>,
@@ -330,6 +331,7 @@ public class PipController implements ConfigurationChangeListener,
         mShellController.addExternalInterface(IPip.DESCRIPTOR,
                 this::createExternalInterface, this);
         mShellController.addConfigurationChangeListener(this);
+        mShellController.addUserChangeListener(this);
 
         mTaskStackListener.addListener(new TaskStackListenerCallback() {
             @Override
@@ -344,8 +346,7 @@ public class PipController implements ConfigurationChangeListener,
                         || task.displayId != mPipDisplayLayoutState.getDisplayId()) {
                     return;
                 }
-                mPipScheduler.scheduleExitPipViaExpand(wasVisible,
-                        mPipDisplayLayoutState.getDisplayId());
+                mPipScheduler.onActivityRestartAttempt(task.token, wasVisible, task.displayId);
             }
         });
 
@@ -457,6 +458,14 @@ public class PipController implements ConfigurationChangeListener,
     //
 
     @Override
+    public void onUserChanged(int newUserId, @NonNull Context userContext) {
+        mPipBoundsState.clearRestoreBounds();
+        mPipScheduler.clearPendingRestart();
+        mMediaController.registerSessionListenerForCurrentUser();
+        mMediaController.onActivityPinned();
+    }
+
+    @Override
     public void onDisplayAdded(int displayId) {
         if (displayId != mPipDisplayLayoutState.getDisplayId()) {
             return;
@@ -517,6 +526,7 @@ public class PipController implements ConfigurationChangeListener,
             return;
         }
 
+        mPipBoundsState.clearRestoreBounds();
         final float snapFraction = mPipBoundsAlgorithm.getSnapAlgorithm().getSnapFraction(
                 mPipBoundsState.getBounds(),
                 mPipBoundsAlgorithm.getMovementBounds(mPipBoundsState.getBounds()),
@@ -700,23 +710,22 @@ public class PipController implements ConfigurationChangeListener,
         }
     }
 
-    private void setLauncherKeepClearAreaHeight(boolean visible, int height) {
+    @VisibleForTesting
+    void setLauncherKeepClearAreaHeight(boolean visible, int height) {
         ProtoLog.d(ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
                 "setLauncherKeepClearAreaHeight: visible=%b, height=%d", visible, height);
-        mPipTransitionState.setOnIdlePipTransitionStateRunnable(() -> {
-            if (visible) {
-                Rect rect = new Rect(
-                        0, mPipDisplayLayoutState.getDisplayBounds().bottom - height,
-                        mPipDisplayLayoutState.getDisplayBounds().right,
-                        mPipDisplayLayoutState.getDisplayBounds().bottom);
-                mPipBoundsState.setNamedUnrestrictedKeepClearArea(
-                        PipBoundsState.NAMED_KCA_LAUNCHER_SHELF, rect);
-            } else {
-                mPipBoundsState.setNamedUnrestrictedKeepClearArea(
-                        PipBoundsState.NAMED_KCA_LAUNCHER_SHELF, null);
-            }
-            mPipTouchHandler.onShelfVisibilityChanged(visible, height);
-        });
+        if (visible) {
+            Rect rect = new Rect(
+                    0, mPipDisplayLayoutState.getDisplayBounds().bottom - height,
+                    mPipDisplayLayoutState.getDisplayBounds().right,
+                    mPipDisplayLayoutState.getDisplayBounds().bottom);
+            mPipBoundsState.setNamedUnrestrictedKeepClearArea(
+                    PipBoundsState.NAMED_KCA_LAUNCHER_SHELF, rect);
+        } else {
+            mPipBoundsState.setNamedUnrestrictedKeepClearArea(
+                    PipBoundsState.NAMED_KCA_LAUNCHER_SHELF, null);
+        }
+        mPipTouchHandler.onShelfVisibilityChanged(visible, height);
     }
 
     @Override

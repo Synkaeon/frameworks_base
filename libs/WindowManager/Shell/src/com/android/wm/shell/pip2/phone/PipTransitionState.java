@@ -246,6 +246,10 @@ public class PipTransitionState {
         if (mState != state) {
             final int prevState = mState;
             mState = state;
+            if (state == EXITED_PIP) {
+                mInFixedRotation = false;
+                setOnIdlePipTransitionStateRunnable(null);
+            }
             dispatchPipTransitionStateChanged(prevState, mState, extra);
             recordStateChange(prevState, mState, extra);
         }
@@ -301,7 +305,8 @@ public class PipTransitionState {
         maybeRunOnIdlePipTransitionStateCallback();
     }
 
-    private void maybeRunOnIdlePipTransitionStateCallback() {
+    /** Posts pending work if PiP is idle after a display change. */
+    public void maybeRunOnIdlePipTransitionStateCallback() {
         if (mOnIdlePipTransitionStateRunnable != null && isPipStateIdle()) {
             final Message msg = mMainHandler.obtainMessage(PipTransitionState.class.hashCode());
             msg.setCallback(mOnIdlePipTransitionStateRunnable);
