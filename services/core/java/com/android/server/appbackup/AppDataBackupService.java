@@ -73,6 +73,9 @@ public class AppDataBackupService extends SystemService {
     private static final String RAW_MEDIA_ROOT = "/data/media";
 
     private final BinderService mBinderService = new BinderService();
+    private static final File STAGING = new File("/data/system/app_backup_staging");
+    private static final String OLD_PREFIX = ".old-";
+
     private final ExecutorService mExecutor = Executors.newFixedThreadPool(THREAD_POOL_SIZE);
     private final Installer mInstaller;
     private final AtomicBoolean mSwiftTransferActive = new AtomicBoolean();
@@ -89,6 +92,7 @@ public class AppDataBackupService extends SystemService {
     @Override
     public void onStart() {
         mInstaller.onStart();
+        clearOldStaging();
         publishBinderService(SERVICE_NAME, mBinderService);
         Slog.i(TAG, "AppDataBackupService started");
     }
@@ -307,6 +311,7 @@ public class AppDataBackupService extends SystemService {
         @Override
         public List<AppBackupInfo> getInstalledApps(int userId) {
             enforceBackupPermission();
+            enforceUser(userId);
             final long ident = Binder.clearCallingIdentity();
             try {
                 return buildInstalledAppList(userId);
@@ -332,6 +337,7 @@ public class AppDataBackupService extends SystemService {
                 boolean excludeCache, int userId, IBackupProgressCallback callback,
                 String passphrase, int components, int keepVersions) {
             enforceBackupPermission();
+            enforceUser(userId);
 
             final String token = UUID.randomUUID().toString();
             final File destDir = resolveBackupDirectory(backupDir, userId);
@@ -339,14 +345,17 @@ public class AppDataBackupService extends SystemService {
             final int comps = (components == 0)
                     ? AppDataBackupRestoreManager.COMPONENT_ALL : components;
 
+            final BackupEngine engine = new BackupEngine(
+                    getContext(), getContext().getPackageManager(), mInstaller);
+            mActiveEngines.put(token, engine);
             mExecutor.submit(() -> {
-                final BackupEngine engine = new BackupEngine(
-                        getContext(), getContext().getPackageManager(), mInstaller);
-                mActiveEngines.put(token, engine);
-                runBackup(engine, packageNames, destDir, excludeCache, comps, keepVersions,
-                        userId, token, callback, pass);
-                mActiveEngines.remove(token);
-                wipe(pass);
+                try {
+                    runBackup(engine, packageNames, destDir, excludeCache, comps, keepVersions,
+                            userId, token, callback, pass);
+                } finally {
+                    wipe(pass);
+                    mActiveEngines.remove(token);
+                }
             });
 
             return token;
@@ -464,6 +473,7 @@ public class AppDataBackupService extends SystemService {
         @Override
         public String exportBackup(String backupId, int userId) {
             enforceBackupPermission();
+            enforceUser(userId);
             final long ident = Binder.clearCallingIdentity();
             try (InputStream in = openArchiveStream(userId, backupId)) {
                 final File exportDir = new File(RAW_MEDIA_ROOT + "/" + userId + "/Download");
@@ -834,6 +844,27 @@ public class AppDataBackupService extends SystemService {
         getContext().enforceCallingOrSelfPermission(
                 android.Manifest.permission.APP_DATA_BACKUP,
                 "Requires APP_DATA_BACKUP permission");
+    }
+
+    /**
+     * A reboot in the middle of an operation leaves files behind, some with the decrypted contents
+     * of an archive. They move away at once, as new operations use the same folder.
+     */
+    private void clearOldStaging() {
+        final File old = new File(STAGING, OLD_PREFIX + System.currentTimeMillis());
+        final File[] left = STAGING.listFiles();
+        if (left == null || left.length == 0) return;
+        if (!old.mkdirs()) Slog.w(TAG, "Cannot create " + old);
+        for (File file : left) {
+            if (!file.getName().startsWith(OLD_PREFIX)) {
+                file.renameTo(new File(old, file.getName()));
+            }
+        }
+        mExecutor.submit(() -> {
+            final File[] olds = STAGING.listFiles((dir, name) -> name.startsWith(OLD_PREFIX));
+            if (olds == null) return;
+            for (File file : olds) deleteRecursive(file);
+        });
     }
 
     private void enforceUser(int userId) {
