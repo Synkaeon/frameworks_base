@@ -29,6 +29,7 @@ import android.content.res.ColorStateList;
 import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
@@ -44,16 +45,19 @@ import android.view.KeyEvent;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.AttributeSet;
+import android.util.MathUtils;
 import android.os.UserHandle;
 import android.text.TextUtils;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewRootImpl;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 
+import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.settingslib.net.DataUsageController;
 import com.android.settingslib.Utils;
 
@@ -62,6 +66,7 @@ import com.android.systemui.Dependency;
 import com.android.systemui.animation.Expandable;
 import com.android.systemui.animation.view.LaunchableImageView;
 import com.android.systemui.animation.view.LaunchableFAB;
+import com.android.systemui.common.ui.view.BackgroundBlurAlphaSync;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.statusbar.StatusBarState;
@@ -87,6 +92,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import kotlinx.coroutines.DisposableHandle;
+
 public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObserver, MediaSessionManagerHelper.MediaMetadataListener {
 
     private static final String LOCKSCREEN_WIDGETS_ENABLED =
@@ -103,6 +110,18 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
 
     private static final String LOCKSCREEN_WIDGETS_TRANSPARENCY =
             "lockscreen_widgets_transparency";
+
+    // Values of LOCKSCREEN_WIDGETS_STYLE, every other one is the solid rounded style
+    private static final int STYLE_SQUARE = 1;
+    private static final int STYLE_SQUARE_TRANSLUCENT = 2;
+    private static final int STYLE_ROUNDED_TRANSLUCENT = 3;
+    private static final int STYLE_SQUARE_BLUR = 4;
+    private static final int STYLE_ROUNDED_BLUR = 5;
+
+    // The corners of lockscreen_widget_background_square and _circle
+    private static final int SQUARE_CORNER_DP = 22;
+    private static final int ROUNDED_CORNER_DP = 100;
+    private static final float BLUR_SURFACE_ALPHA = 0.25f;
 
     private static final int[] MAIN_WIDGETS_VIEW_IDS = {
             R.id.main_kg_item_placeholder1,
@@ -190,6 +209,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
     private boolean mLockscreenWidgetsEnabled;
     private int mThemeStyle = 0;
     private float mTransparency = 0.3f;
+    private final List<DisposableHandle> mBlurSyncs = new ArrayList<>();
 
     final ConfigurationListener mConfigurationListener = new ConfigurationListener() {
         @Override
@@ -370,6 +390,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
 
     public void unregisterCallbacks() {
         disableWeatherUpdates();
+        stopBlurSyncs();
         removeTileCallbacks();
         Dependency.get(UserTracker.class).removeCallback(mUserCallback);
         mConfigurationController.removeCallback(mConfigurationListener);
@@ -398,6 +419,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
 
     public void updateWidgetViews() {
         if (!mIsInflated) return;
+        stopBlurSyncs();
         if (!mLockscreenWidgetsEnabled) {
             if (mMainWidgetViews != null) {
                 for (LaunchableFAB v : mMainWidgetViews) { if (v != null) v.setVisibility(View.GONE); }
@@ -446,18 +468,8 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
     private void updateMainWidgetResources(LaunchableFAB efab, boolean active) {
         if (efab == null) return;
         efab.setElevation(0);
-        if (mDozing) {
-            int bgRes = (mThemeStyle == 1 || mThemeStyle == 2)
-                    ? R.drawable.lockscreen_widget_background_square_aod
-                    : R.drawable.lockscreen_widget_background_circle_aod;
-            efab.setBackgroundTintList(null);
-            efab.setBackgroundDrawable(mContext.getDrawable(bgRes));
-        } else {
-            int bgRes = (mThemeStyle == 1 || mThemeStyle == 2)
-                    ? R.drawable.lockscreen_widget_background_square
-                    : R.drawable.lockscreen_widget_background_circle;
-            efab.setBackgroundDrawable(mContext.getDrawable(bgRes));
-        }
+        if (mDozing) efab.setBackgroundTintList(null);
+        efab.setBackgroundDrawable(createWidgetBackground(efab));
         setButtonActiveState(null, efab, false);
         long visibleWidgetCount = mMainWidgetsList.stream().filter(w -> !"none".equals(w)).count();
         ViewGroup.LayoutParams params = efab.getLayoutParams();
@@ -494,18 +506,46 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
 
     private void updateWidgetsResources(LaunchableImageView iv) {
         if (iv == null) return;
-        int bgRes;
-        if (mDozing) {
-            bgRes = (mThemeStyle == 1 || mThemeStyle == 2)
-                    ? R.drawable.lockscreen_widget_background_square_aod
-                    : R.drawable.lockscreen_widget_background_circle_aod;
-        } else {
-            bgRes = (mThemeStyle == 1 || mThemeStyle == 2)
-                    ? R.drawable.lockscreen_widget_background_square
-                    : R.drawable.lockscreen_widget_background_circle;
-        }
-        iv.setBackgroundResource(bgRes);
+        iv.setBackground(createWidgetBackground(iv));
         setButtonActiveState(iv, null, false);
+    }
+
+    private boolean isSquareStyle() {
+        return mThemeStyle == STYLE_SQUARE || mThemeStyle == STYLE_SQUARE_TRANSLUCENT
+                || mThemeStyle == STYLE_SQUARE_BLUR;
+    }
+
+    private boolean isBlurStyle() {
+        return mThemeStyle == STYLE_SQUARE_BLUR || mThemeStyle == STYLE_ROUNDED_BLUR;
+    }
+
+    private Drawable createWidgetBackground(View view) {
+        final boolean square = isSquareStyle();
+        if (mDozing) {
+            return mContext.getDrawable(square
+                    ? R.drawable.lockscreen_widget_background_square_aod
+                    : R.drawable.lockscreen_widget_background_circle_aod);
+        }
+        final Drawable surface = mContext.getDrawable(square
+                ? R.drawable.lockscreen_widget_background_square
+                : R.drawable.lockscreen_widget_background_circle);
+        // Without a window there is nothing to blur yet; the views are set up again in one
+        final ViewRootImpl viewRoot = isBlurStyle() ? mView.getViewRootImpl() : null;
+        if (viewRoot == null) return surface;
+
+        final BackgroundBlurDrawable blur = viewRoot.createBackgroundBlurDrawable();
+        blur.setBlurRadius(mContext.getResources().getDimensionPixelSize(
+                R.dimen.keyguard_shortcuts_blur_radius));
+        blur.setCornerRadius((square ? SQUARE_CORNER_DP : ROUNDED_CORNER_DP)
+                * mContext.getResources().getDisplayMetrics().density);
+        mBlurSyncs.add(new BackgroundBlurAlphaSync(view, true,
+                () -> BackgroundBlurDrawable.MATERIAL_NONE, () -> blur).start());
+        return new LayerDrawable(new Drawable[] {blur, surface});
+    }
+
+    private void stopBlurSyncs() {
+        mBlurSyncs.forEach(DisposableHandle::dispose);
+        mBlurSyncs.clear();
     }
 
     private boolean isNightMode() {
@@ -699,8 +739,10 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
             return;
         }
         int bgTint, tintColor;
-        if (mThemeStyle == 2 || mThemeStyle == 3) {
-            bgTint = active ? Utils.applyAlpha(mTransparency, mDarkColorActive) : Utils.applyAlpha(mTransparency, Color.WHITE);
+        if (mThemeStyle == STYLE_SQUARE_TRANSLUCENT || mThemeStyle == STYLE_ROUNDED_TRANSLUCENT
+                || isBlurStyle()) {
+            final float alpha = isBlurStyle() ? BLUR_SURFACE_ALPHA : mTransparency;
+            bgTint = Utils.applyAlpha(alpha, active ? mDarkColorActive : Color.WHITE);
             tintColor = active ? mDarkColorActive : Color.WHITE;
         } else {
             bgTint = active ? (isNightMode() ? mDarkColorActive : mLightColorActive) : (isNightMode() ? mDarkColor : mLightColor);
@@ -1122,9 +1164,9 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
             mSecondaryLockscreenWidgetsList =
                     Settings.System.getStringForUser(cr, LOCKSCREEN_WIDGETS_EXTRAS, user);
             mThemeStyle = Settings.System.getIntForUser(cr, LOCKSCREEN_WIDGETS_STYLE, 0, user);
-            mTransparency =
-                    Settings.System.getIntForUser(cr, LOCKSCREEN_WIDGETS_TRANSPARENCY, 30, user)
-                            / 100f;
+            mTransparency = MathUtils.constrain(
+                    Settings.System.getIntForUser(cr, LOCKSCREEN_WIDGETS_TRANSPARENCY, 30, user),
+                    0, 100) / 100f;
             mMainWidgetsList = mMainLockscreenWidgetsList != null
                     ? Arrays.asList(mMainLockscreenWidgetsList.split(",")) : new ArrayList<>();
             mSecondaryWidgetsList = mSecondaryLockscreenWidgetsList != null
