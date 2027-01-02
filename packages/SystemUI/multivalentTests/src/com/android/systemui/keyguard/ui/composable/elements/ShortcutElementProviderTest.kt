@@ -66,7 +66,6 @@ class ShortcutElementProviderTest : SysuiTestCase() {
         MutableStateFlow(KeyguardQuickAffordanceViewModel(slotId = "bottom_start"))
     private val endButtonFlow =
         MutableStateFlow(KeyguardQuickAffordanceViewModel(slotId = "bottom_end"))
-    private val currentAlphaForBlurFlow = MutableStateFlow(1f)
 
     private val underTest by lazy { kosmos.shortcutElementProvider }
 
@@ -75,7 +74,6 @@ class ShortcutElementProviderTest : SysuiTestCase() {
         val viewModel = mock<KeyguardQuickAffordancesCombinedViewModel>()
         whenever(viewModel.startButton).thenReturn(startButtonFlow)
         whenever(viewModel.endButton).thenReturn(endButtonFlow)
-        whenever(viewModel.currentAlphaForBlur).thenReturn(currentAlphaForBlurFlow)
         kosmos.keyguardQuickAffordancesCombinedViewModel = viewModel
     }
 

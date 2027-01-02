@@ -28,6 +28,8 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -512,8 +514,11 @@ fun TileContainer(
     gradient: Brush? = null,
     gradientShape: Shape = RectangleShape,
     height: Dp? = null,
+    /** The shape of the press effect, for content that reaches out of it. */
+    pressShape: Shape? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val indication = LocalIndication.current
     Box(
         modifier =
             modifier
@@ -536,11 +541,21 @@ fun TileContainer(
                     isDualTarget = isDualTarget,
                     interactionSource = interactionSource,
                     enabled = enabled,
+                    indication =
+                        indication.takeIf { pressShape == null || interactionSource == null },
                 )
                 .tileTestTag(iconOnly),
         contentAlignment = contentAlignment,
-        content = content,
-    )
+    ) {
+        if (pressShape != null && interactionSource != null) {
+            Box(
+                Modifier.matchParentSize()
+                    .clip(pressShape)
+                    .indication(interactionSource, indication)
+            )
+        }
+        content()
+    }
 }
 
 @Composable
@@ -624,6 +639,7 @@ fun Modifier.tileCombinedClickable(
     iconOnly: Boolean,
     isDualTarget: Boolean,
     enabled: Boolean = true,
+    indication: Indication? = LocalIndication.current,
 ): Modifier {
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
@@ -638,6 +654,7 @@ fun Modifier.tileCombinedClickable(
             onLongClickLabel = longPressLabel,
             hapticFeedbackEnabled = false, // Haptics handled separately
             interactionSource = interactionSource,
+            indication = indication,
             enabled = enabled,
         )
         .thenIf(Flags.qsInterceptMouseClicks()) {
