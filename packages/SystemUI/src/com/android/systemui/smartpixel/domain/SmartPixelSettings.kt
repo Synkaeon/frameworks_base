@@ -21,6 +21,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.qs.shared.style.LiquidGlassUser
 import com.android.systemui.util.settings.SecureSettings
 import java.util.concurrent.Executor
 import javax.inject.Inject
@@ -61,6 +62,7 @@ class SmartPixelSettings @Inject constructor(
         if (initialized) return
         initialized = true
         refresh()
+        LiquidGlassUser.onSwitch(::refresh)
         secureSettings.registerContentObserverForUserSync(
             KEY_ENABLED, false, settingsObserver, UserHandle.USER_ALL,
         )
