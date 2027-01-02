@@ -23,6 +23,7 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -39,6 +40,8 @@ import com.android.systemui.volume.dialog.sliders.ui.CosVolumeSlim
 import com.android.systemui.volume.dialog.sliders.ui.VolumePanelSlider
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onEach
 import lineageos.providers.LineageSettings
 
@@ -54,6 +57,9 @@ class StyledVolumePanelLook(private val style: VolumePanelStyle) : VolumePanelLo
     private val isMyUi = style == VolumePanelStyle.MYUI
     private val isCos = style == VolumePanelStyle.COLOR_OS
     private val isColumn = style == VolumePanelStyle.EXPANDABLE || isCos
+
+    /** The name of the stream in the title of the One UI card. */
+    private val oneUiTitle = MutableStateFlow<String?>(null)
 
     override val overscrollEnabled: Boolean = !style.isCard && !isCos
 
@@ -145,6 +151,14 @@ class StyledVolumePanelLook(private val style: VolumePanelStyle) : VolumePanelLo
                     )
             }
         }
+        if (style == VolumePanelStyle.ONE_UI) {
+            container.updateLayoutParams<ViewGroup.LayoutParams> {
+                width =
+                    container.context.resources.getDimensionPixelSize(
+                        R.dimen.volume_panel_oneui_slider_width
+                    )
+            }
+        }
         if (isMyUi) {
             container.updateLayoutParams<ViewGroup.LayoutParams> {
                 width =
@@ -165,6 +179,7 @@ class StyledVolumePanelLook(private val style: VolumePanelStyle) : VolumePanelLo
             isVolumeDialogVertical = true,
             panelStyle = style,
             showLabel = isExpanded,
+            onLabel = { oneUiTitle.value = it },
         )
     }
 
@@ -207,6 +222,9 @@ class StyledVolumePanelLook(private val style: VolumePanelStyle) : VolumePanelLo
                 }
             }
         } else {
+            view.findViewById<TextView>(R.id.volume_dialog_oneui_title)?.let { title ->
+                launchTraced("SVPL#title") { oneUiTitle.filterNotNull().collect { title.text = it } }
+            }
             launchTraced("SVPL#cardVisibility") {
                 host.isExpanded.collect { isExpanded ->
                     cardView.background = if (isExpanded) card else null
