@@ -40,6 +40,8 @@ import com.android.systemui.volume.dialog.ui.binder.ViewBinder
 import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import javax.inject.Inject
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.onEach
@@ -91,6 +93,21 @@ constructor(
                     }
                 }
             with(look) { bindPanel(view, host) }
+            look.expandedTimeoutMillis?.let { expandedTimeout ->
+                launchTraced("VDSVB#expandedTimeout") {
+                    try {
+                        expansionInteractor.isExpanded.collect { isExpanded ->
+                            dialogViewModel.setMinDialogTimeout(
+                                if (isExpanded) expandedTimeout.milliseconds else Duration.ZERO
+                            )
+                            // The one that runs is for the collapsed panel.
+                            if (isExpanded) dialogViewModel.resetDialogTimeout()
+                        }
+                    } finally {
+                        dialogViewModel.setMinDialogTimeout(Duration.ZERO)
+                    }
+                }
+            }
         }
 
         val overscrollEnabled = look?.overscrollEnabled ?: true

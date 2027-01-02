@@ -33,6 +33,10 @@ interface VolumePanelLook {
 
     val ringerColors: RingerColors?
 
+    /** The least time in milliseconds that the expanded panel stays, null for the usual one. */
+    val expandedTimeoutMillis: Long?
+        get() = null
+
     fun CoroutineScope.bindPanel(view: View, host: PanelHost)
 
     fun onFloatingSliderAdded(container: View) {}

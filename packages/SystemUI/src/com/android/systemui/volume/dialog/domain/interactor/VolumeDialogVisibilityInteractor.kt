@@ -43,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -77,6 +78,9 @@ constructor(
 
     /** @see computeTimeout */
     private val defaultTimeout = 3.seconds
+
+    /** The least time without a touch before the dialog goes, for a panel that needs more. */
+    private val minTimeout = MutableStateFlow(Duration.ZERO)
 
     private val showVolumeSliderInQsShade = expandedAudioTileDetailsFeatureInteractor.isEnabled()
 
@@ -147,6 +151,11 @@ constructor(
         updateVisibility { Dismissed(reason) }
     }
 
+    /** Keeps the dialog for at least [timeout] after a touch, [Duration.ZERO] for the usual time. */
+    fun setMinTimeout(timeout: Duration) {
+        minTimeout.value = timeout
+    }
+
     /** Resets current dialog timeout. */
     fun resetDismissTimeout() {
         controller.userActivity()
@@ -169,31 +178,32 @@ constructor(
     }
 
     private suspend fun computeTimeout(): Duration {
-        val defaultDialogTimeoutMillis =
+        val dialogTimeout =
             secureSettingsRepository
                 .getInt(
                     Settings.Secure.VOLUME_DIALOG_DISMISS_TIMEOUT,
                     defaultTimeout.toInt(DurationUnit.MILLISECONDS),
                 )
                 .milliseconds
+                .coerceAtLeast(minTimeout.value)
         val currentDialogState = stateInteractor.volumeDialogState.first()
         return when {
             currentDialogState.isHovering ->
                 accessibilityRepository.getRecommendedTimeout(
-                    defaultDialogTimeoutMillis,
+                    dialogTimeout,
                     AccessibilityManager.FLAG_CONTENT_CONTROLS,
                 )
 
             currentDialogState.isShowingSafetyWarning is VolumeDialogSafetyWarningModel.Visible ->
                 accessibilityRepository.getRecommendedTimeout(
-                    defaultDialogTimeoutMillis,
+                    dialogTimeout,
                     AccessibilityManager.FLAG_CONTENT_TEXT or
                         AccessibilityManager.FLAG_CONTENT_CONTROLS,
                 )
 
             else ->
                 accessibilityRepository.getRecommendedTimeout(
-                    defaultDialogTimeoutMillis,
+                    dialogTimeout,
                     AccessibilityManager.FLAG_CONTENT_CONTROLS,
                 )
         }

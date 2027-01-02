@@ -37,6 +37,7 @@ import com.android.systemui.volume.dialog.shared.model.streamLabel
 import com.android.systemui.volume.dialog.sliders.domain.interactor.VolumeDialogSlidersInteractor
 import com.android.systemui.volume.dialog.sliders.domain.model.VolumeDialogSliderType
 import javax.inject.Inject
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -110,6 +111,11 @@ constructor(
     fun onHover(isHovering: Boolean) {
         volumeDialogStateInteractor.setHovering(isHovering)
         resetDialogTimeout()
+    }
+
+    /** @see VolumeDialogVisibilityInteractor.setMinTimeout */
+    fun setMinDialogTimeout(timeout: Duration) {
+        dialogVisibilityInteractor.setMinTimeout(timeout)
     }
 
     fun resetDialogTimeout() {
