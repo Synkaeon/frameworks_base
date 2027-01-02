@@ -435,16 +435,17 @@ class ClockStyle @JvmOverloads constructor(
         val view = currentClockView ?: return
         view.animate().cancel()
         if (!aodAnimEnabled) return
+        val aodScale = getScaleFactor() * AOD_SCALE_DOWN
         if (toAod) {
             view.animate()
-                .scaleX(AOD_SCALE_DOWN)
-                .scaleY(AOD_SCALE_DOWN)
+                .scaleX(aodScale)
+                .scaleY(aodScale)
                 .setDuration(AOD_ANIM_OUT_MS)
                 .setInterpolator(AccelerateInterpolator(1.5f))
                 .start()
         } else {
-            view.scaleX = AOD_SCALE_DOWN
-            view.scaleY = AOD_SCALE_DOWN
+            view.scaleX = aodScale
+            view.scaleY = aodScale
             val targetScale = getScaleFactor()
             view.animate()
                 .scaleX(targetScale)
@@ -1352,7 +1353,7 @@ class ClockStyle @JvmOverloads constructor(
         private const val AOD_UPDATE_INTERVAL_MILLIS = 60_000L
         private const val UPDATE_INTERVAL_MILLIS = 15_000L
 
-        private const val BURN_IN_PROTECTION_INTERVAL = 10_000L
+        private const val BURN_IN_PROTECTION_INTERVAL = 60_000L
         private const val BURN_IN_PROTECTION_MAX_SHIFT = 4
 
         private const val AOD_SCALE_DOWN = 0.85f
