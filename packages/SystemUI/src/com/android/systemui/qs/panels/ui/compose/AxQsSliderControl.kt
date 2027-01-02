@@ -377,8 +377,10 @@ private fun AxQsSlider(
                         ModularQsColors.sliderTrack()
                     },
                 icon = {
+                    val fraction =
+                        flatIconFraction ?: LocalModularQsLook.current.sliderIconFraction
                     val size =
-                        flatIconFraction?.let { Modifier.fillMaxHeight(it).aspectRatio(1f) }
+                        fraction?.let { Modifier.fillMaxHeight(it).aspectRatio(1f) }
                             ?: Modifier.size(FlatSliderIconSize)
                     icon(size.rotate(if (vertical) 90f else 0f))
                 },
@@ -627,7 +629,8 @@ private fun AxQsFlatSlider(
                             )
                         },
             ) {
-                val iconCenter = maxHeight / 2
+                val iconCenter = maxHeight * look.sliderIconCenter
+                val iconSize = look.sliderIconFraction?.let { maxHeight * it } ?: FlatSliderIconSize
                 val fill = maxWidth * fraction
                 // The round fill is never narrower than the circle that the icon is in.
                 val isOnFill = if (look.roundSliderFill) fill > 0.dp else fill >= iconCenter
@@ -635,7 +638,7 @@ private fun AxQsFlatSlider(
                 CompositionLocalProvider(LocalContentColor provides tint) {
                     Box(
                         Modifier.padding(
-                            start = (iconCenter - FlatSliderIconSize / 2).coerceAtLeast(0.dp)
+                            start = (iconCenter - iconSize / 2).coerceAtLeast(0.dp)
                         ),
                     ) {
                         icon()
