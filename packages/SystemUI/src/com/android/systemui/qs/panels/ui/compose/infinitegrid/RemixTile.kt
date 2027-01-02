@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -247,6 +248,9 @@ fun ContentScope.RemixTile(
             (shape == QsStyle.CIRCLES || shape == QsStyle.SHAPES) &&
                 colors.background.alpha == 0f &&
                 fillModifier == Modifier
+        // Its corners stay round until the fill of the tile is gone.
+        val isFaded by remember { derivedStateOf { animatedColor.alpha == 0f } }
+        val isBareChip = originChip || chipOnly && isFaded
         val glassModifier =
             when {
                 glass != QsGlass.LIQUID -> Modifier
@@ -309,7 +313,7 @@ fun ContentScope.RemixTile(
                 expandable = expandable,
                 color = { animatedColor },
                 // The bare chip has no surface around it, whose corners would cut into the label.
-                shape = if (originChip || chipOnly) RectangleShape else tileShape,
+                shape = if (isBareChip) RectangleShape else tileShape,
                 clipShape =
                     if (originChip) remember(roomBelow) { OriginTileShape(roomBelow) } else null,
                 squishiness = squishiness,
@@ -406,6 +410,7 @@ fun ContentScope.RemixTile(
                     isDualTarget = isDualTarget,
                     enabled = isClickable || longClick != null || volume != null,
                     height = height ?: look.height,
+                    pressShape = tileShape.takeIf { isBareChip },
                     modifier =
                         (if (originChip) Modifier else fillModifier)
                             .then(levelModifier)
