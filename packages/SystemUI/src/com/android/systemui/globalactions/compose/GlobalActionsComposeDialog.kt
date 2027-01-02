@@ -128,10 +128,12 @@ fun isAdvancedRestartPossible(context: Context): Boolean {
     return try {
         val resolver = context.contentResolver
         // Falls back to the key that it had in common with the setting of the other dialog.
-        val advRestart = android.provider.Settings.Secure.getInt(
+        val user = android.os.UserHandle.USER_CURRENT
+        val advRestart = android.provider.Settings.Secure.getIntForUser(
             resolver,
             "global_actions_compose_advanced_reboot",
-            android.provider.Settings.Secure.getInt(resolver, "advanced_reboot", 0)
+            android.provider.Settings.Secure.getIntForUser(resolver, "advanced_reboot", 0, user),
+            user
         ) == 1
         
         advRestart && keyguardManager?.isKeyguardLocked != true
